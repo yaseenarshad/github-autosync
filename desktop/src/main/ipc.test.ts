@@ -1,8 +1,10 @@
 import { ipcMain } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
+import { makeStatus } from '@shared/testFixtures'
 import { channel } from '../channels'
 import type { SyncManager } from './git/manager'
 import { registerIpc, terminalCommand, throttle, vscodeUrl, type IpcDeps } from './ipc'
+import type { Config } from './registry'
 
 // Only the handler table is under test; nothing here opens a dialog or a window.
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() }, clipboard: {}, dialog: {}, Menu: {}, shell: {} }))
@@ -45,11 +47,34 @@ describe('terminalCommand', () => {
 
 describe('registerIpc', () => {
   it('routes resendPullRequest to the manager (D25)', async () => {
+    vi.mocked(ipcMain.handle).mockClear()
     const resend = vi.fn(async (_id: string) => undefined)
     const deps = { manager: { resend } as unknown as SyncManager } as IpcDeps
     registerIpc(deps)
     const handler = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel('resendPullRequest'))?.[1]
     await handler?.({} as Electron.IpcMainInvokeEvent, 'notes')
     expect(resend).toHaveBeenCalledWith('notes')
+  })
+
+  it('routes setConfirmBeforeQuit through the registry and applies (D62)', async () => {
+    vi.mocked(ipcMain.handle).mockClear()
+    let confirmBeforeQuit = true
+    const registry = {
+      get: () => ({ confirmBeforeQuit }) as Config,
+      update: vi.fn((fn: (c: Config) => Config) => {
+        const next = fn({ confirmBeforeQuit } as Config)
+        confirmBeforeQuit = next.confirmBeforeQuit
+        return next
+      }),
+    }
+    const apply = vi.fn()
+    const status = vi.fn(() => makeStatus([], { confirmBeforeQuit }))
+    registerIpc({ registry, apply, status } as unknown as IpcDeps)
+    const handler = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel('setConfirmBeforeQuit'))?.[1]
+    const result = await handler?.({} as Electron.IpcMainInvokeEvent, false)
+    expect(registry.update).toHaveBeenCalledTimes(1)
+    expect(confirmBeforeQuit).toBe(false)
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(result).toEqual(makeStatus([], { confirmBeforeQuit: false }))
   })
 })

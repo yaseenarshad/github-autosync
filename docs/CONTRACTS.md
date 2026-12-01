@@ -42,7 +42,7 @@ How the app behaves, in one place. The code is the source of truth; this names w
   - `outside` — changes outside the picked folders (D46). Never in `pending`; they start no push.
   - `repo` and `settings` — the folder's settings key and its repo's settings (D34).
   - `pullAt` — when the next pull runs (D52). `pausedUntil` — the end of a pause for a while (D51).
-- `AppStatus` also carries `settingsFolder`, `settingsFolderMissing`, `settingsFolderNote` (D35, D61), `others`: the repos the other computers sync and this one does not (D53, with `gone`, D61), `computers` and `defaults` (D60).
+- `AppStatus` also carries `confirmBeforeQuit` (D62), `settingsFolder`, `settingsFolderMissing`, `settingsFolderNote` (D35, D61), `others`: the repos the other computers sync and this one does not (D53, with `gone`, D61), `computers` and `defaults` (D60).
 - Worst state, used for the menu bar icon, the toolbar dot and sorting: attention > pending > syncing > synced > off (`byWorst`). Paused overrides everything in the menu bar.
 - Summary line (`headline`), the same in the window and the menu bar, first match wins:
   - `No folders yet`
@@ -67,7 +67,7 @@ How the app behaves, in one place. The code is the source of truth; this names w
   - `getStatus`
   - `pickFolder` — the native picker; null when cancelled.
   - `checkFolder` — the add-folder verdict (D12). The checks run in this order: no-git, not-git, not-root (with `root`), already-added, no-origin, auth. Offline is still `ok`.
-  - `addFolder`, `removeFolder`, `setFolderEnabled`, `setPaused`, `setLaunchAtLogin`, `setTheme`, `setAlias` — mutations. `removeFolder` never touches files. A null alias clears the nickname.
+  - `addFolder`, `removeFolder`, `setFolderEnabled`, `setPaused`, `setLaunchAtLogin`, `setConfirmBeforeQuit`, `setTheme`, `setAlias` — mutations. `removeFolder` never touches files. A null alias clears the nickname.
   - `syncNow(id | null)` — resolves when the passes are done. Null means every active folder.
   - `resendPullRequest(id)` — D25 "Send again": forgets the closed batch (`refs/autosync/in-flight`), then a normal pass sends its commits as a fresh PR. Resolves when the pass is done. A no-op unless the folder is active and its attention is `pr-closed`.
   - `activity(id, cursor?)` — 200 commits a page, newest first. `cursor` is the number of commits to skip.
@@ -81,7 +81,7 @@ How the app behaves, in one place. The code is the source of truth; this names w
   - `pushOutside(id)` — one send with the whole repo, the files outside the picks included (D46).
   - `pauseFolder(id, minutes | null)` — a pause for a while; null resumes now (D51).
   - `addOther(key)`, `cloneOther(key)`, `hideOther(key | null)` — the other computers' repos (D53, D54).
-- Confirmations (D15) live in the renderer; the API acts immediately. The menu bar and the folder menu only open sheets. AI prompt texts live in the renderer, so the "Copy AI prompt" menu item navigates with `copyPrompt: true`.
+- Confirmations (D15) live in the renderer; the API acts immediately. The menu bar and the folder menu only open sheets. Exception: quitting uses a native dialog in main (D62), because a quit can arrive with no window open or from another Space. AI prompt texts live in the renderer, so the "Copy AI prompt" menu item navigates with `copyPrompt: true`.
 
 ## 3. Sync algorithm (`sync.ts`, one pass that never throws)
 
@@ -144,7 +144,7 @@ How the app behaves, in one place. The code is the source of truth; this names w
 - **Pulls:** every pass arms the next quiet pull (`settings.pull` minutes, D39), also while changes wait. In Auto the pull stands down while a send is armed. A quiet pass commits here and never pushes (D40). Conflict copies do not stop it, nor do the zero-write refusals the user settles outside the app (`pr-closed`, `other-app`, `busy-repo`): the poll is how the folder notices. Any other attention (`no-gh`, `auth`, `no-identity`, `error`), offline, or edits that are settling do.
 - **Wake / unlock:** a pull, unless a pass ran in the last 10 s (`WAKE_COOLDOWN_MS`). It sends only in Auto, and does nothing when pulls are by hand (D39).
 - **Pause for a while** (D51): off until `pausedUntil`, then on again with a pass.
-- **Quit:** the watchers close, then each folder gets a flush pass (commit plus a capped push; commit only in PR mode or with a before-push command), except a repo pushed by hand (D42). The quit is held for at most 15 s.
+- **Quit:** when `confirmBeforeQuit` is on (D62), asks via a native dialog (skipped on OS shutdown within 10 s and when `AUTOSYNC_E2E=1`). Once confirmed, hides the window and Dock icon, flushes `settingsFolder` before closing watchers and running each folder's flush pass (commit plus a capped push; commit only in PR mode or with a before-push command), except a repo pushed by hand (D42). The quit is held for at most 15 s, then destroys the tray and exits.
 - **PR mode** (D24, D26):
   - The debounce is 5 min (`PR_QUIET_MS`), capped at 30 min (`PR_CAP_MS`): one PR per sitting, not per save. A fixed push timer opens the PR at its time.
   - Quiet passes (the idle poll and the PR check) never send. They may land a merged batch and receive; one that leaves changes unsent arms the debounce.
@@ -157,7 +157,7 @@ How the app behaves, in one place. The code is the source of truth; this names w
 
 ## 5. Persistence
 
-- `<userData>/config.json` (D5): `{ version: 1, folders: [{ id, path, enabled, alias?, remote?, pausedUntil? }], launchAtLogin, paused, theme, macId, settingsFolder, repos, hiddenRepos, defaults }`.
+- `<userData>/config.json` (D5): `{ version: 1, folders: [{ id, path, enabled, alias?, remote?, pausedUntil? }], launchAtLogin, confirmBeforeQuit, paused, theme, macId, settingsFolder, repos, hiddenRepos, defaults }`.
   - `repos` holds each repo's settings and `savedAt`, by key (D34). A config from before D34 loads with the defaults.
 - The settings folder (D35, D36): each computer writes only `settings-<macId>.json` there — its repos, where it keeps them, whether it syncs them, and their settings. The newest `savedAt` wins per repo. One watch on the folder, plus a read every 30 s for a missed event.
   - Written with temp file + rename.
@@ -229,3 +229,4 @@ How the app behaves, in one place. The code is the source of truth; this names w
 - **D59** — Timers where the user looks: the sidebar row ("push in 42m"), the All folders page, and the menu bar ("Push at 3:05 PM", "Push all now").
 - **D60** — Settings → Computers lists the computers in the settings folder and when each last saved. Settings → New repos start with: the push and pull a repo runs with until someone changes its settings; kept on this computer (`config.json` `defaults`).
 - **D61** — Settings warns when the settings folder sits in a repo that pushes slower than Auto, is off, or is not synced here. A folder whose origin changes moves its settings to the new key. The folder picker asks `check-ignore` 200 folders at a time. A repo another computer lists that its remote says is gone shows "Gone from GitHub"; a synced folder whose repo is gone says so.
+- **D62** — Confirm before quitting (`confirmBeforeQuit`, default `true`, local to `config.json`, never in `settings-<macId>.json`). All user quits (⌘Q, Alfred Quit All, Dock Quit, tray Quit) go through `quitGuard` and show a native `dialog.showMessageBox` with Cancel focused (intentional exception to D15's renderer-only sheets, since quit can arrive with no window open or from another Space). Attaches to the window only when visible and focused (preserving D17); bypassed during OS shutdown (`powerMonitor` `shutdown` within 10 s, overriding an open dialog) and when `AUTOSYNC_E2E=1`. Quit-path fixes: a non-primary second instance calls `app.exit(0)` instead of `app.quit()`; confirmed quit hides the window and Dock immediately, sequences `settingsFolder.flush()` before `manager.flushForQuit()` inside the 15 s cap, guards `runFolders()`/`apply()` while quitting, clears `win` on `closed` and checks `isDestroyed()`, destroys the tray before `app.exit(0)`, and caches `launchAtLogin` so `app.setLoginItemSettings` runs only when it changes.

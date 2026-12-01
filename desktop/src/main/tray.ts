@@ -8,7 +8,7 @@ import { trayState, trayTemplate, type TrayActions } from './trayState'
  * template images — a template image is one flat colour, and the dot has to stay green/amber/red.
  * The colours read on light and dark menu bars alike, so one set serves both.
  */
-export function createTray(iconDir: string, actions: TrayActions & { openWindow(): void }): { update(status: AppStatus): void } {
+export function createTray(iconDir: string, actions: TrayActions & { openWindow(): void }): { update(status: AppStatus): void; destroy(): void } {
   const image = (status: AppStatus) => nativeImage.createFromPath(path.join(iconDir, `tray-${trayState(status)}.png`))
   const tray = new Tray(nativeImage.createEmpty())
   tray.setToolTip('GitHub AutoSync')
@@ -19,5 +19,5 @@ export function createTray(iconDir: string, actions: TrayActions & { openWindow(
     tray.setImage(image(status))
     tray.setContextMenu(Menu.buildFromTemplate(trayTemplate(status, actions)))
   }
-  return { update }
+  return { update, destroy: () => tray.destroy() }
 }

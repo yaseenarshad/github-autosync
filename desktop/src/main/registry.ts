@@ -25,6 +25,8 @@ export interface Config {
   version: 1
   folders: FolderConfig[]
   launchAtLogin: boolean
+  /** D62: ask for confirmation before quitting; stays on this computer (never in the settings folder). */
+  confirmBeforeQuit: boolean
   paused: boolean
   /** D19: Electron's own `themeSource` vocabulary, so applying it is one assignment. */
   theme: ThemeChoice
@@ -51,7 +53,7 @@ export const MAC_ID = /^[0-9a-z]{12}$/
 
 const newMacId = (): string => Array.from({ length: 12 }, () => '0123456789abcdefghijklmnopqrstuvwxyz'.charAt(randomInt(36))).join('')
 
-const defaults = (): Config => ({ version: 1, folders: [], launchAtLogin: true, paused: false, theme: 'system', macId: newMacId(), settingsFolder: null, repos: {}, hiddenRepos: [], defaults: { push: DEFAULT_SETTINGS.push, pull: DEFAULT_SETTINGS.pull } })
+const defaults = (): Config => ({ version: 1, folders: [], launchAtLogin: true, confirmBeforeQuit: true, paused: false, theme: 'system', macId: newMacId(), settingsFolder: null, repos: {}, hiddenRepos: [], defaults: { push: DEFAULT_SETTINGS.push, pull: DEFAULT_SETTINGS.pull } })
 
 const THEMES: readonly unknown[] = ['system', 'light', 'dark'] satisfies ThemeChoice[]
 
@@ -118,6 +120,7 @@ function parse(raw: string): Config | null {
     const v = JSON.parse(raw) as Partial<Config> | null
     if (v?.version !== 1 || !Array.isArray(v.folders) || !v.folders.every(isFolder) || typeof v.launchAtLogin !== 'boolean' || typeof v.paused !== 'boolean') return null
     // Fields that arrived after the first configs were written: absent means the default, anything else unknown is malformed.
+    if (v.confirmBeforeQuit !== undefined && typeof v.confirmBeforeQuit !== 'boolean') return null
     if (v.theme !== undefined && !THEMES.includes(v.theme)) return null
     if (!optional(v.settingsFolder, (f) => f === null || (typeof f === 'string' && path.isAbsolute(f)))) return null
     if (!optional(v.repos, (r) => r !== null && typeof r === 'object' && !Array.isArray(r) && Object.values(r).every(isStoredRepo))) return null
@@ -127,6 +130,7 @@ function parse(raw: string): Config | null {
       version: 1,
       folders: v.folders.map(storedFolder),
       launchAtLogin: v.launchAtLogin,
+      confirmBeforeQuit: v.confirmBeforeQuit ?? true,
       paused: v.paused,
       theme: v.theme ?? 'system',
       // A config from before D35 gets its id here; it is written with the next change.

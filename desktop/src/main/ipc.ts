@@ -99,6 +99,7 @@ export function registerIpc(deps: IpcDeps): void {
     resendPullRequest: (id) => manager.resend(id),
     activity: async (id, cursor) => readActivity(folderPath(id), deps.status().hostname, cursor),
     setLaunchAtLogin: async (on) => change((c) => ({ ...c, launchAtLogin: on })),
+    setConfirmBeforeQuit: async (on) => change((c) => ({ ...c, confirmBeforeQuit: on })),
     setTheme: async (theme) => change((c) => ({ ...c, theme })),
     setRepoSettings: async (id, settings) => {
       const repo = deps.status().folders.find((f) => f.id === id)?.repo ?? null

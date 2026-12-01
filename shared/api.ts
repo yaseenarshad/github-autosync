@@ -26,6 +26,8 @@ export interface AutoSyncApi {
   /** Newest first; pass the returned cursor to page back. */
   activity(id: string, cursor?: number): Promise<ActivityPage>
   setLaunchAtLogin(on: boolean): Promise<AppStatus>
+  /** D62: ask before quitting the app; stays on this computer. */
+  setConfirmBeforeQuit(on: boolean): Promise<AppStatus>
   setTheme(theme: ThemeChoice): Promise<AppStatus>
   /** D34: the folder's repo gets these settings, on every computer (D35). Throws while its origin is unknown. */
   setRepoSettings(id: string, settings: RepoSettings): Promise<AppStatus>
