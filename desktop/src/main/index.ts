@@ -102,8 +102,8 @@ const quitGuard = createQuitGuard({
   shouldConfirm: () => process.env.AUTOSYNC_E2E !== '1' && registry.get().confirmBeforeQuit,
   confirm: confirmQuit,
   onAlreadyConfirming: () => {
+    if (process.platform === 'darwin') app.focus({ steal: true })
     if (confirmParent !== null && !confirmParent.isDestroyed()) confirmParent.focus()
-    else if (process.platform === 'darwin') app.focus({ steal: true })
   },
   flushAndExit,
 })
@@ -280,6 +280,7 @@ const noticeRules = createNoticeRules()
 
 /** Every status change fans out here — window, menu bar, notifications — at most four times a second. */
 const refresh = throttle(() => {
+  if (quitGuard.isQuitting()) return
   const current = status()
   if (win !== null && !win.isDestroyed()) win.webContents.send(STATUS_CHANNEL, current)
   tray?.update(current)
@@ -431,7 +432,7 @@ app.on('window-all-closed', () => undefined)
 // Quit (⌘Q, Alfred Quit All, Dock Quit, tray Quit): confirm when enabled (D62), flush, then exit —
 // `app.exit` runs no quit events, so this handler never sees its own exit.
 app.on('before-quit', (event) => {
-  event.preventDefault()
   if (!primary) return
+  event.preventDefault()
   quitGuard.requestQuit()
 })

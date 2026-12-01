@@ -179,4 +179,25 @@ describe('createQuitGuard (D62)', () => {
     expect(guard.isQuitting()).toBe(true)
     expect(flushAndExit).toHaveBeenCalledTimes(1)
   })
+
+  it('flushes once when shouldConfirm flips false mid-dialog or markShutdown fires after quitting', async () => {
+    const dialog = deferred<boolean>()
+    let ask = true
+    const confirm = vi.fn(() => dialog.promise)
+    const flushAndExit = vi.fn()
+    const guard = createQuitGuard({ shouldConfirm: () => ask, confirm, flushAndExit })
+
+    guard.requestQuit()
+    expect(confirm).toHaveBeenCalledTimes(1)
+
+    ask = false
+    guard.requestQuit()
+    expect(guard.isQuitting()).toBe(true)
+    expect(flushAndExit).toHaveBeenCalledTimes(1)
+
+    guard.markShutdown()
+    dialog.resolve(true)
+    await flushMicrotasks()
+    expect(flushAndExit).toHaveBeenCalledTimes(1)
+  })
 })
