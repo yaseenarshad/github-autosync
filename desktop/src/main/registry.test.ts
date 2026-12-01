@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS } from '@shared/status'
 import { createRegistry, MAC_ID, newFolder, settingsOf, withAlias, withLearnedRemotes, withRepoSettings } from './registry'
 
 /** What a fresh registry holds: a new random computer id, nothing else set. */
-const DEFAULTS = { version: 1, folders: [], launchAtLogin: true, paused: false, theme: 'system', macId: expect.stringMatching(MAC_ID), settingsFolder: null, repos: {}, hiddenRepos: [], defaults: { push: 'auto', pull: 1 } }
+const DEFAULTS = { version: 1, folders: [], launchAtLogin: true, confirmBeforeQuit: true, paused: false, theme: 'system', macId: expect.stringMatching(MAC_ID), settingsFolder: null, repos: {}, hiddenRepos: [], defaults: { push: 'auto', pull: 1 } }
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -153,5 +153,32 @@ describe('registry (D5)', () => {
     expect(next?.folders[0]?.remote).toBe('git@github.com:Me/New-Name.git')
     expect(next?.repos['github.com/me/new-name']).toEqual({ settings, savedAt: 7 })
     expect(settingsOf(next!, next!.folders[0]!)).toEqual(settings)
+  })
+
+  it('defaults confirmBeforeQuit to true, fills it in for older configs, round-trips false, and rejects non-booleans (D62)', async () => {
+    const freshDir = await dir()
+    expect(createRegistry(freshDir).get().confirmBeforeQuit).toBe(true)
+
+    // Older config.json without confirmBeforeQuit loads with true and keeps its folders.
+    const legacyDir = await dir()
+    const folder = newFolder('/Users/me/legacy')
+    writeFileSync(path.join(legacyDir, 'config.json'), JSON.stringify({ version: 1, folders: [folder], launchAtLogin: true, paused: false, theme: 'system' }))
+    expect(createRegistry(legacyDir).get()).toEqual({ ...DEFAULTS, folders: [folder], confirmBeforeQuit: true })
+
+    // Round-trip false through config.json.
+    const toggleDir = await dir()
+    createRegistry(toggleDir).update((c) => ({ ...c, confirmBeforeQuit: false }))
+    expect(createRegistry(toggleDir).get().confirmBeforeQuit).toBe(false)
+
+    // Non-boolean value on disk is treated as malformed and backed up.
+    const badDiskDir = await dir()
+    const badRaw = JSON.stringify({ version: 1, folders: [], launchAtLogin: true, paused: false, confirmBeforeQuit: 'yes' })
+    writeFileSync(path.join(badDiskDir, 'config.json'), badRaw)
+    expect(createRegistry(badDiskDir).get()).toEqual(DEFAULTS)
+    expect(readFileSync(path.join(badDiskDir, 'config.json.bak'), 'utf8')).toBe(badRaw)
+
+    // Non-boolean update is refused.
+    const badUpdateReg = createRegistry(await dir())
+    expect(() => badUpdateReg.update((c) => ({ ...c, confirmBeforeQuit: 'no' as never }))).toThrow(/malformed/)
   })
 })

@@ -83,6 +83,7 @@ window.autosync = {
     return Promise.resolve({ entries: all.slice(cursor, next), cursor: next < all.length ? next : null })
   },
   setLaunchAtLogin: (on) => set({ ...status, launchAtLogin: on }),
+  setConfirmBeforeQuit: (on) => set({ ...status, confirmBeforeQuit: on }),
   setTheme: (theme) => set({ ...status, theme }),
   showInFinder: (id) => record('showInFinder', id),
   openExternal: (url) => record('openExternal', url),

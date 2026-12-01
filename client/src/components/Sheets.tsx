@@ -117,6 +117,20 @@ function SettingsSheet({ status, onClose }: { status: AppStatus; onClose: () => 
           <span className="track" />
         </button>
       </Setting>
+      <Setting
+        title="Confirm before quitting"
+        detail={platform.mac ? 'Ask before quitting so ⌘Q or Alfred Quit All does not stop syncing by accident.' : 'Ask before quitting so shortcuts do not stop syncing by accident.'}
+      >
+        <button
+          className={`switch ${status.confirmBeforeQuit ? 'on' : ''}`}
+          role="switch"
+          aria-checked={status.confirmBeforeQuit}
+          aria-label="Confirm before quitting"
+          onClick={() => window.autosync.setConfirmBeforeQuit(!status.confirmBeforeQuit)}
+        >
+          <span className="track" />
+        </button>
+      </Setting>
       <Setting title="Theme" detail="System follows your computer's light or dark setting.">
         <div className="seg" role="radiogroup" aria-label="Theme">
           {THEMES.map(([value, label]) => (

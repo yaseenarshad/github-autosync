@@ -132,6 +132,8 @@ export interface AppStatus {
   /** This computer's name as used in commit messages and conflict copies (D16). */
   hostname: string
   launchAtLogin: boolean
+  /** D62: ask for confirmation before quitting the app; stays on this computer. */
+  confirmBeforeQuit: boolean
   /** D19: `system` follows macOS/Windows; `light`/`dark` force the window's look. */
   theme: ThemeChoice
   /** D35: the folder the settings travel through; null when none is chosen. */

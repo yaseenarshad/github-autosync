@@ -41,6 +41,7 @@ const api: AutoSyncApi = {
   resendPullRequest: (id) => ipcRenderer.invoke(channel('resendPullRequest'), id),
   activity: (id, cursor) => ipcRenderer.invoke(channel('activity'), id, cursor),
   setLaunchAtLogin: (on) => ipcRenderer.invoke(channel('setLaunchAtLogin'), on),
+  setConfirmBeforeQuit: (on) => ipcRenderer.invoke(channel('setConfirmBeforeQuit'), on),
   setTheme: (theme) => ipcRenderer.invoke(channel('setTheme'), theme),
   setRepoSettings: (id, settings) => ipcRenderer.invoke(channel('setRepoSettings'), id, settings),
   pickSettingsFolder: () => ipcRenderer.invoke(channel('pickSettingsFolder')),

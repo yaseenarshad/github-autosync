@@ -80,6 +80,7 @@ export function status(list = folders()) {
     gitMissing: false,
     hostname: HOST,
     launchAtLogin: true,
+    confirmBeforeQuit: true,
     theme: 'light',
     settingsFolder: '/Users/sam/Documents/GitHub/sam-os/Sync/github-autosync-settings',
     settingsFolderMissing: false,

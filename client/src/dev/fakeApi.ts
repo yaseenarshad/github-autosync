@@ -94,6 +94,7 @@ export function createFakeApi(): AutoSyncApi {
     paused: false,
     gitMissing: false,
     launchAtLogin: true,
+    confirmBeforeQuit: true,
     theme: 'system',
     settingsFolder: `${HOME}/Documents/GitHub/yaseen-os/Sync/github-autosync-settings`,
     settingsFolderMissing: false,
@@ -247,6 +248,7 @@ export function createFakeApi(): AutoSyncApi {
       return Promise.resolve({ entries: all.slice(cursor, next), cursor: next < all.length ? next : null })
     },
     setLaunchAtLogin: (on) => set({ ...status, launchAtLogin: on }),
+    setConfirmBeforeQuit: (on) => set({ ...status, confirmBeforeQuit: on }),
     // The CSS follows prefers-color-scheme, which only Electron's themeSource can move: the browser preview just records it.
     setTheme: (theme) => set({ ...status, theme }),
     setRepoSettings: (id, settings) => patch(id, { settings }),

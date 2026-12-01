@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeTheme, Notification, powerMonitor, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, powerMonitor, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron'
 import { homedir } from 'node:os'
 import { basename, join, sep } from 'node:path'
 import { pushLabel } from '@shared/status'
@@ -12,6 +12,7 @@ import { forgetInFlight } from './git/pullRequest'
 import { hostName, peekPending, syncFolder } from './git/sync'
 import { registerIpc, throttle } from './ipc'
 import { createNoticeRules, type Notice } from './notify'
+import { createQuitGuard } from './quitGuard'
 import { createRegistry, newFolder, settingsOf, withLearnedRemotes } from './registry'
 import { followSettingsFolder, type SettingsFolder } from './settingsFolder'
 import { findClones, othersFrom } from './others'
@@ -23,7 +24,7 @@ if (process.env.AUTOSYNC_USER_DATA) app.setPath('userData', process.env.AUTOSYNC
 
 /** One running instance: a second launch shows the first one's window. */
 const primary = app.requestSingleInstanceLock()
-if (!primary) app.quit()
+if (!primary) app.exit(0)
 
 const HOST = hostName()
 
@@ -34,7 +35,8 @@ const QUIT_CAP_MS = 15_000
 const NOTICE_TICK_MS = 60_000
 
 let win: BrowserWindow | null = null
-let quitting = false
+let confirmParent: BrowserWindow | null = null
+let lastLaunchAtLogin: boolean | null = null
 let tray: ReturnType<typeof createTray> | undefined
 let gitMissing = false
 
@@ -53,6 +55,58 @@ const manager = createSyncManager({
 
 /** D35: started with the app (a second instance must never touch it); see `whenReady`. */
 let settingsFolder: SettingsFolder | undefined
+
+/** D62: native quit confirmation dialog — attaches to the window only while it is visible and focused (preserves D17). */
+async function confirmQuit(): Promise<boolean> {
+  const parent = win !== null && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused() ? win : null
+  confirmParent = parent
+  const opts: MessageBoxOptions = {
+    type: 'question',
+    title: 'GitHub AutoSync',
+    message: 'Quit GitHub AutoSync?',
+    detail: 'Your folders will stop syncing until you open GitHub AutoSync again. You can turn this off in Settings.',
+    buttons: ['Cancel', 'Quit GitHub AutoSync'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }
+  try {
+    if (parent !== null) {
+      const res = await dialog.showMessageBox(parent, opts)
+      return res.response === 1
+    }
+    if (process.platform === 'darwin') app.focus({ steal: true })
+    const res = await dialog.showMessageBox(opts)
+    return res.response === 1
+  } finally {
+    confirmParent = null
+  }
+}
+
+/** D62: hide UI immediately, flush settings before git folders within `QUIT_CAP_MS`, destroy tray, then exit. */
+function flushAndExit(): void {
+  if (win !== null && !win.isDestroyed()) win.hide()
+  app.dock?.hide()
+  const cap = new Promise<void>((resolve) => setTimeout(resolve, QUIT_CAP_MS))
+  const flush = Promise.resolve(settingsFolder?.flush())
+    .catch(() => undefined)
+    .then(() => manager.flushForQuit())
+    .catch(() => undefined)
+  void Promise.race([flush, cap]).finally(() => {
+    tray?.destroy()
+    app.exit(0)
+  })
+}
+
+const quitGuard = createQuitGuard({
+  shouldConfirm: () => process.env.AUTOSYNC_E2E !== '1' && registry.get().confirmBeforeQuit,
+  confirm: confirmQuit,
+  onAlreadyConfirming: () => {
+    if (process.platform === 'darwin') app.focus({ steal: true })
+    if (confirmParent !== null && !confirmParent.isDestroyed()) confirmParent.focus()
+  },
+  flushAndExit,
+})
 
 /** D53: where each other computer's repo is on this one, and whether its remote is gone, by key; refreshed by `findOthers`. */
 let clones = new Map<string, { found: string | null; gone: boolean }>()
@@ -107,6 +161,7 @@ function settingsFolderNote(config: ReturnType<typeof registry.get>): string | n
 
 /** The manager runs each folder with its repo's settings (D34). */
 function runFolders(): void {
+  if (quitGuard.isQuitting()) return
   const config = registry.get()
   manager.setFolders(
     config.folders.map((f) => ({ ...f, settings: settingsOf(config, f) })),
@@ -137,10 +192,13 @@ function createWindow(): BrowserWindow {
   })
   // D4: closing the window hides it — the app lives in the menu bar until it is quit.
   created.on('close', (event) => {
-    if (quitting) return
+    if (quitGuard.isQuitting()) return
     event.preventDefault()
     created.hide()
     app.dock?.hide() // D17: no Dock icon while the app lives only in the menu bar
+  })
+  created.on('closed', () => {
+    if (win === created) win = null
   })
   created.once('ready-to-show', () => created.show())
   // D53: a repo cloned by hand while the app ran shows as "Already on this Mac" once the user comes back to the window.
@@ -155,7 +213,7 @@ function showWindow(): BrowserWindow {
   void probeGit()
   findOthers()
   void app.dock?.show()
-  if (win === null) {
+  if (win === null || win.isDestroyed()) {
     win = createWindow()
     return win
   }
@@ -181,6 +239,7 @@ function status(): AppStatus {
     gitMissing: gitMissing || folders.some((f) => f.attention?.kind === 'no-git'),
     hostname: HOST,
     launchAtLogin: config.launchAtLogin,
+    confirmBeforeQuit: config.confirmBeforeQuit,
     theme: config.theme,
     settingsFolder: config.settingsFolder,
     settingsFolderMissing: settingsFolder?.missing() ?? false,
@@ -221,6 +280,7 @@ const noticeRules = createNoticeRules()
 
 /** Every status change fans out here — window, menu bar, notifications — at most four times a second. */
 const refresh = throttle(() => {
+  if (quitGuard.isQuitting()) return
   const current = status()
   if (win !== null && !win.isDestroyed()) win.webContents.send(STATUS_CHANNEL, current)
   tray?.update(current)
@@ -228,13 +288,17 @@ const refresh = throttle(() => {
 }, 250)
 
 function apply(): void {
+  if (quitGuard.isQuitting()) return
   const config = registry.get()
   runFolders()
   settingsFolder?.changed()
   // D19: the renderer's CSS follows `prefers-color-scheme`, which follows this — nothing else to tell it.
   nativeTheme.themeSource = config.theme
   // A dev build would register the Electron binary itself as a login item.
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: config.launchAtLogin })
+  if (app.isPackaged && config.launchAtLogin !== lastLaunchAtLogin) {
+    app.setLoginItemSettings({ openAtLogin: config.launchAtLogin })
+    lastLaunchAtLogin = config.launchAtLogin
+  }
 }
 
 function appMenu(): Menu | null {
@@ -351,6 +415,7 @@ void app.whenReady().then(() => {
   // D3: a lid that just opened is when the other computer's changes are most likely waiting.
   powerMonitor.on('resume', () => manager.notifyWake())
   powerMonitor.on('unlock-screen', () => manager.notifyWake())
+  powerMonitor.on('shutdown', () => quitGuard.markShutdown())
   setInterval(refresh, NOTICE_TICK_MS).unref()
   app.on('activate', showWindow)
   // D4: start in the menu bar; only a first run (nothing to sync yet) opens the window.
@@ -364,12 +429,10 @@ void app.whenReady().then(() => {
 // The window hides rather than closes, so this only fires on the way out; without a listener Electron would quit.
 app.on('window-all-closed', () => undefined)
 
-// Quit (⌘Q, tray Quit): hold it once, land every folder's last changes, then exit for real —
+// Quit (⌘Q, Alfred Quit All, Dock Quit, tray Quit): confirm when enabled (D62), flush, then exit —
 // `app.exit` runs no quit events, so this handler never sees its own exit.
 app.on('before-quit', (event) => {
+  if (!primary) return
   event.preventDefault()
-  if (quitting) return
-  quitting = true
-  const cap = new Promise<void>((resolve) => setTimeout(resolve, QUIT_CAP_MS))
-  void Promise.race([Promise.all([manager.flushForQuit(), settingsFolder?.flush()]), cap]).finally(() => app.exit(0))
+  quitGuard.requestQuit()
 })
