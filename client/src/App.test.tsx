@@ -30,6 +30,7 @@ function mockApi(status: AppStatus) {
     resendPullRequest: vi.fn(async () => {}),
     activity: vi.fn(async (): Promise<ActivityPage> => ({ entries: [], cursor: null })),
     setLaunchAtLogin: vi.fn(),
+    setConfirmBeforeQuit: vi.fn(async () => status),
     setTheme: vi.fn(async () => status),
     setRepoSettings: vi.fn(async () => status),
     pickSettingsFolder: vi.fn(async (): Promise<string | null> => null),
@@ -272,6 +273,42 @@ describe('theme (D19)', () => {
     await click(radio('Dark') as HTMLButtonElement)
 
     expect(api.setTheme).toHaveBeenCalledWith('dark')
+  })
+})
+
+describe('confirm before quitting (D62)', () => {
+  it('renders directly below Open at login and calls setConfirmBeforeQuit(false) when toggled off', async () => {
+    const api = await mount(makeStatus([makeFolder({ id: 'notes' })], { confirmBeforeQuit: true }))
+    await act(async () => navigate({ folderId: null, sheet: 'settings' }))
+
+    const titles = [...document.querySelectorAll('[role="dialog"] .set .t')].map((el) => el.textContent)
+    const loginIdx = titles.indexOf('Open at login')
+    expect(loginIdx).toBeGreaterThanOrEqual(0)
+    expect(titles[loginIdx + 1]).toBe('Confirm before quitting')
+
+    const toggle = document.querySelector<HTMLButtonElement>('[role="dialog"] button[role="switch"][aria-label="Confirm before quitting"]')!
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(toggle.classList.contains('on')).toBe(true)
+
+    const expectedDetail = platform.mac
+      ? 'Ask before quitting so ⌘Q or Alfred Quit All does not stop syncing by accident.'
+      : 'Ask before quitting so shortcuts do not stop syncing by accident.'
+    expect(dialog()?.textContent).toContain(expectedDetail)
+
+    await click(toggle)
+    expect(api.setConfirmBeforeQuit).toHaveBeenCalledWith(false)
+  })
+
+  it('renders unchecked when confirmBeforeQuit is false and calls setConfirmBeforeQuit(true) on click', async () => {
+    const api = await mount(makeStatus([makeFolder({ id: 'notes' })], { confirmBeforeQuit: false }))
+    await act(async () => navigate({ folderId: null, sheet: 'settings' }))
+
+    const toggle = document.querySelector<HTMLButtonElement>('[role="dialog"] button[role="switch"][aria-label="Confirm before quitting"]')!
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(toggle.classList.contains('on')).toBe(false)
+
+    await click(toggle)
+    expect(api.setConfirmBeforeQuit).toHaveBeenCalledWith(true)
   })
 })
 
